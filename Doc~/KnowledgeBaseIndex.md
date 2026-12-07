@@ -3,7 +3,7 @@
 ## 状态
 
 - 状态：当前索引
-- 更新时间：2026-11-06
+- 更新时间：2026-12-07
 - 对象 ID 展示：CLI help / Skill 按 Unity 版本只暴露主键参数名（6000.4+ 为 `entityId`，更旧为 `instanceId`）；兼容策略只在 RootRule 写一行，不在每个 Skill reference / CLI action help 重复；线协议仍双接受
 - 维护范围：`Packages/cn.lys.aibridge`（知识库维护规则仅写在包内 `AGENTS.md` / 本文，不得写入 RootRule 或用户项目 `AGENTS` 模板）
 
@@ -102,6 +102,8 @@
 - Code Index
 - Cache
 - Actions
+
+Scripts 页签与脚本资产 Inspector 共享执行服务。配置目录内的单选 `.txt` / `.cs` / `.csx` 主资产提供运行、Batch 校验、停止/取消等待；C# 异步结果无需打开 Settings 即可后台更新，目录修改立即生效。暂停 Batch 保留占用。详见 [脚本执行](ScriptExecution.md) / [English](ScriptExecution.en.md)。
 
 ### `AIBridge/Workflows`
 

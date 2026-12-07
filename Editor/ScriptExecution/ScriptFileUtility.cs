@@ -140,6 +140,12 @@ namespace AIBridge.Editor.ScriptExecution
             }
 
             var data = result.data as Dictionary<string, object>;
+            if (data == null && result.data != null)
+            {
+                // 同步命令直接返回匿名 DTO；异步文件读取才是字典，统一后展示相同结果字段。
+                data = AIBridgeJson.DeserializeObject(AIBridgeJson.Serialize(result.data));
+            }
+
             if (data != null)
             {
                 AddValue(lines, data, "status");
@@ -182,7 +188,49 @@ namespace AIBridge.Editor.ScriptExecution
             return executionFile;
         }
 
-        private static bool IsSupportedScriptPath(string path)
+        internal static bool TryResolveScriptEntry(string assetOrFullPath, string scriptDirectory, out ScriptFileEntry entry)
+        {
+            entry = null;
+            if (!IsPathUnderDirectory(assetOrFullPath, scriptDirectory) || !IsSupportedScriptPath(assetOrFullPath))
+            {
+                return false;
+            }
+
+            var fullPath = Path.GetFullPath(assetOrFullPath);
+            if (!File.Exists(fullPath))
+            {
+                return false;
+            }
+
+            entry = new ScriptFileEntry(fullPath, IsCSharpScriptPath(fullPath) ? ScriptFileKind.CSharp : ScriptFileKind.Batch);
+            return true;
+        }
+
+        internal static StringComparison PathComparison => Application.platform == RuntimePlatform.LinuxEditor
+            ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+
+        internal static bool IsPathUnderDirectory(string candidatePath, string rootDirectory)
+        {
+            if (string.IsNullOrWhiteSpace(candidatePath) || string.IsNullOrWhiteSpace(rootDirectory))
+            {
+                return false;
+            }
+
+            try
+            {
+                // 保留目录分隔符边界，排除同名前缀目录及 .. 越界路径。
+                var root = Path.GetFullPath(rootDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                           + Path.DirectorySeparatorChar;
+                return Path.GetFullPath(candidatePath).StartsWith(root, PathComparison);
+            }
+            catch (Exception ex) when (ex is ArgumentException || ex is IOException || ex is NotSupportedException
+                                       || ex is System.Security.SecurityException)
+            {
+                return false;
+            }
+        }
+
+        internal static bool IsSupportedScriptPath(string path)
         {
             var extension = Path.GetExtension(path);
             return string.Equals(extension, ".txt", StringComparison.OrdinalIgnoreCase)
@@ -190,7 +238,7 @@ namespace AIBridge.Editor.ScriptExecution
                    || string.Equals(extension, ".csx", StringComparison.OrdinalIgnoreCase);
         }
 
-        private static bool IsCSharpScriptPath(string path)
+        internal static bool IsCSharpScriptPath(string path)
         {
             var extension = Path.GetExtension(path);
             return string.Equals(extension, ".cs", StringComparison.OrdinalIgnoreCase)

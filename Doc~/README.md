@@ -43,6 +43,7 @@
 
 ## 当前文档
 
+- [脚本面板与 Inspector 快捷运行](ScriptExecution.md) / [English](ScriptExecution.en.md)：脚本目录、格式、运行/校验/停止、共享状态与后台 C# 结果。
 - [Pipeline 编译观察与受限测试](PipelineDiagnostics.md)：显式后端、nullable计数、受限EditMode同步运行、原请求本地状态与unknown释放
 
 - [中文 README](../README_CN.md) / [English README](../README.md)：产品概览、快速开始、可选 Unity CLI 增强与常用操作

@@ -166,6 +166,7 @@ AIBridge provides official CLI diagnostics and controlled `code execute --backen
 <a id="documentation"></a>
 ## More Documentation
 
+- [Scripts panel and Inspector shortcuts](./Doc~/ScriptExecution.en.md): run, validate and stop scripts from their assets, with shared execution state
 - [Pipeline diagnostics and tests](./Doc~/PipelineDiagnostics.md): explicit compilation observation and trigger acknowledgement, EditMode listing and bounded synchronous runs with local request journals
 - [Native Player builds](./Doc~/NativeBuild.md): confirmed build runs, persisted reports and CLI status while the Editor is busy
 - [Native Profiler files and memory snapshots](./Doc~/NativeProfiling.md): confirmed `.data` save/load and local Editor `.snap` capture, with explicit timeout and recovery limits

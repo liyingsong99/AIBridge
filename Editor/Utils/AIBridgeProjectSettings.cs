@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using AIBridge.Runtime.Internal;
+using UnityEditor;
 using UnityEditorInternal;
 using UnityEngine;
 
@@ -132,6 +133,8 @@ namespace AIBridge.Editor
         public const int DefaultLogRetrievalCount = 50;
         public const string DefaultLogRetrievalType = "all";
         public const string DefaultScriptDirectory = "Assets/AIBridgeScripts";
+        internal const string LegacyScriptDirectoryKey = "AIBridge_ScriptDirectory";
+        private static string _cachedScriptDirectory;
         public const bool DefaultEnableCodeExecution = true;
         public const bool DefaultCodeExecutionRiskAccepted = true;
         public const bool DefaultRuntimeBridgeEnabled = true;
@@ -255,7 +258,41 @@ namespace AIBridge.Editor
         public string ScriptDirectory
         {
             get { return string.IsNullOrEmpty(scriptDirectory) ? DefaultScriptDirectory : scriptDirectory; }
-            set { scriptDirectory = string.IsNullOrEmpty(value) ? DefaultScriptDirectory : value; }
+            set
+            {
+                scriptDirectory = string.IsNullOrEmpty(value) ? DefaultScriptDirectory : value;
+                InvalidateScriptDirectoryCache();
+            }
+        }
+
+        public static string GetScriptDirectoryCached()
+        {
+            if (_cachedScriptDirectory != null)
+            {
+                return _cachedScriptDirectory;
+            }
+
+            var settings = Instance;
+            // Inspector 可能先于 Settings 打开，旧目录配置迁移必须由公共读取入口负责。
+            if (!settings.LegacyScriptDirectoryMigrated)
+            {
+                if (EditorPrefs.HasKey(LegacyScriptDirectoryKey))
+                {
+                    settings.ScriptDirectory = EditorPrefs.GetString(LegacyScriptDirectoryKey, DefaultScriptDirectory);
+                    EditorPrefs.DeleteKey(LegacyScriptDirectoryKey);
+                }
+
+                settings.LegacyScriptDirectoryMigrated = true;
+                settings.SaveSettings();
+            }
+
+            _cachedScriptDirectory = settings.ScriptDirectory;
+            return _cachedScriptDirectory;
+        }
+
+        public static void InvalidateScriptDirectoryCache()
+        {
+            _cachedScriptDirectory = null;
         }
 
         public string SkillRootDirectory
@@ -761,6 +798,7 @@ namespace AIBridge.Editor
         /// </summary>
         public static AIBridgeProjectSettings LoadOrCreate()
         {
+            InvalidateScriptDirectoryCache();
             var objects = InternalEditorUtility.LoadSerializedFileAndForget(SettingsFilePath);
             var loadedSettings = objects.Length > 0 ? objects[0] as AIBridgeProjectSettings : null;
             _instance = loadedSettings ?? _instance ?? CreateInstance<AIBridgeProjectSettings>();
@@ -790,6 +828,8 @@ namespace AIBridge.Editor
                 true);
 
             WriteCacheCleanupSettingsMirror();
+            InvalidateScriptDirectoryCache();
+            InternalEditorUtility.RepaintAllViews();
         }
 
         public void WriteCacheCleanupSettingsMirror()

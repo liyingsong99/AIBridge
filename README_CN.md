@@ -166,6 +166,7 @@ AIBridge 提供官方 CLI 诊断，并在已核实的 Pipeline 版本上支持�
 <a id="documentation"></a>
 ## 更多文档
 
+- [脚本面板与 Inspector 快捷运行](./Doc~/ScriptExecution.md)：从脚本资产直接运行、校验、停止，并与面板共享执行状态
 - [Pipeline 编译观察与受限测试](./Doc~/PipelineDiagnostics.md)：显式全局编译观察及触发应答、EditMode目录与单次同步测试、本地请求日志
 - [原生 Player 构建](./Doc~/NativeBuild.md)：显式确认、纯 DTO 报告及 Editor 忙碌时的 CLI 状态查询
 - [原生 Profiler 文件与内存快照](./Doc~/NativeProfiling.md)：显式确认保存/加载 `.data`、捕获本地 Editor `.snap`，以及超时与恢复边界

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using AIBridge.Editor.ScriptExecution;
@@ -17,12 +16,10 @@ namespace AIBridge.Editor
         private int _selectedScriptIndex = -1;
         private Vector2 _scriptLogScrollPosition;
         private Vector2 _codeScriptResultScrollPosition;
-        private CodeScriptExecutionViewState _codeScriptState = new CodeScriptExecutionViewState();
+        private CodeScriptExecutionViewState _codeScriptState => ScriptExecutionService.CodeScriptState;
 
         private void DrawScriptsTab()
         {
-            PollCodeScriptExecution();
-
             EditorGUILayout.LabelField(AIBridgeEditorText.T("Script Execution", "脚本执行管理"), EditorStyles.boldLabel);
             EditorGUILayout.Space(5);
 
@@ -47,23 +44,22 @@ namespace AIBridge.Editor
             EditorGUILayout.LabelField(AIBridgeEditorText.T("Script Directory", "脚本目录"), EditorStyles.boldLabel);
             
             EditorGUILayout.BeginHorizontal();
-            _scriptDirectory = EditorGUILayout.TextField(AIBridgeEditorText.T("Directory Path", "目录路径"), _scriptDirectory);
+            EditorGUI.BeginChangeCheck();
+            var directory = EditorGUILayout.DelayedTextField(AIBridgeEditorText.T("Directory Path", "目录路径"), _scriptDirectory);
+            if (EditorGUI.EndChangeCheck())
+            {
+                SetScriptDirectory(directory);
+            }
             
             if (GUILayout.Button(AIBridgeEditorText.T("Browse", "浏览"), GUILayout.Width(60)))
             {
                 var path = EditorUtility.OpenFolderPanel(AIBridgeEditorText.T("Select Script Directory", "选择脚本目录"), "Assets", "");
                 if (!string.IsNullOrEmpty(path))
                 {
-                    // 转换为相对路径
-                    if (path.StartsWith(Application.dataPath))
-                    {
-                        _scriptDirectory = "Assets" + path.Substring(Application.dataPath.Length);
-                    }
-                    else
-                    {
-                        _scriptDirectory = path;
-                    }
-                    _scriptDirectoryOption.Value = _scriptDirectory;
+                    var directoryPath = ScriptFileUtility.IsPathUnderDirectory(path, Application.dataPath)
+                        || string.Equals(path, Application.dataPath, ScriptFileUtility.PathComparison)
+                        ? "Assets" + path.Substring(Application.dataPath.Length) : path;
+                    SetScriptDirectory(directoryPath);
                 }
             }
             
@@ -109,9 +105,12 @@ namespace AIBridge.Editor
                 EditorGUILayout.LabelField(scriptName);
                 
                 // 执行按钮
-                if (GUILayout.Button(AIBridgeEditorText.T("Run", "执行"), GUILayout.Width(60)))
+                using (new EditorGUI.DisabledScope(ScriptExecutionService.IsBusy || EditorApplication.isCompiling || EditorApplication.isUpdating))
                 {
-                    ExecuteScript(entry);
+                    if (GUILayout.Button(AIBridgeEditorText.T("Run", "执行"), GUILayout.Width(60)))
+                    {
+                        ScriptExecutionService.Execute(entry);
+                    }
                 }
                 
                 EditorGUILayout.EndHorizontal();
@@ -125,12 +124,12 @@ namespace AIBridge.Editor
             
             EditorGUILayout.BeginHorizontal();
             
-            GUI.enabled = !ScriptExecution.ScriptExecutor.IsExecuting;
+            GUI.enabled = !ScriptExecutionService.IsBusy && !EditorApplication.isCompiling && !EditorApplication.isUpdating;
             if (GUILayout.Button(AIBridgeEditorText.T("Run Selected Script", "执行选中脚本")))
             {
                 if (_selectedScriptIndex >= 0 && _selectedScriptIndex < _scriptFiles.Count)
                 {
-                    ExecuteScript(_scriptFiles[_selectedScriptIndex]);
+                    ScriptExecutionService.Execute(_scriptFiles[_selectedScriptIndex]);
                 }
                 else
                 {
@@ -142,7 +141,7 @@ namespace AIBridge.Editor
             }
             GUI.enabled = true;
 
-            GUI.enabled = ScriptExecution.ScriptExecutor.IsExecuting;
+            GUI.enabled = ScriptExecutionService.IsBatchActive;
             if (GUILayout.Button(AIBridgeEditorText.T("Pause", "暂停")))
             {
                 ScriptExecution.ScriptExecutor.Pause();
@@ -160,9 +159,9 @@ namespace AIBridge.Editor
             GUI.enabled = true;
 
             GUI.enabled = _codeScriptState != null && _codeScriptState.IsRunning;
-            if (GUILayout.Button(AIBridgeEditorText.T("Cancel Code Execution", "取消代码执行")))
+            if (GUILayout.Button(AIBridgeEditorText.T("Cancel Code Waiting", "取消代码等待")))
             {
-                CancelCodeScriptExecution();
+                ScriptExecutionService.StopOrCancel();
             }
             GUI.enabled = true;
             
@@ -224,7 +223,7 @@ namespace AIBridge.Editor
             if (_codeScriptState != null && !string.IsNullOrEmpty(_codeScriptState.ScriptPath))
             {
                 EditorGUILayout.LabelField(AIBridgeEditorText.T("Current Script", "当前脚本"), Path.GetFileName(_codeScriptState.ScriptPath));
-                EditorGUILayout.LabelField(AIBridgeEditorText.T("Status", "状态"), _codeScriptState.IsRunning ? "Running" : "Idle");
+                EditorGUILayout.LabelField(AIBridgeEditorText.T("Status", "状态"), _codeScriptState.IsRunning ? AIBridgeEditorText.T("Running", "执行中") : AIBridgeEditorText.T("Idle", "空闲"));
             }
 
             if (_codeScriptState == null || (string.IsNullOrEmpty(_codeScriptState.Message) && _codeScriptState.LastResult == null))
@@ -257,9 +256,9 @@ namespace AIBridge.Editor
             // 加载保存的目录
             if (_scriptDirectoryOption == null)
             {
-                _scriptDirectoryOption = new EditorOption<string>("AIBridge_ScriptDirectory", AIBridgeProjectSettings.DefaultScriptDirectory, ReadScriptDirectory, WriteScriptDirectory);
+                _scriptDirectoryOption = new EditorOption<string>(AIBridgeProjectSettings.LegacyScriptDirectoryKey, AIBridgeProjectSettings.DefaultScriptDirectory, ReadScriptDirectory, WriteScriptDirectory);
             }
-            _scriptDirectory = _scriptDirectoryOption.Value;
+            _scriptDirectory = AIBridgeProjectSettings.GetScriptDirectoryCached();
             
             _scriptFiles.AddRange(ScriptFileUtility.FindScripts(_scriptDirectory));
             if (_selectedScriptIndex >= _scriptFiles.Count)
@@ -270,97 +269,16 @@ namespace AIBridge.Editor
             Debug.Log(AIBridgeEditorText.T($"[AIBridge] Found {_scriptFiles.Count} script file(s)", $"[AIBridge] 找到 {_scriptFiles.Count} 个脚本文件"));
         }
 
-        private void ExecuteScript(ScriptFileEntry entry)
+        private void SetScriptDirectory(string directory)
         {
-            if (entry == null)
-            {
-                return;
-            }
-
-            if (entry.Kind == ScriptFileKind.CSharp)
-            {
-                ExecuteCodeScript(entry.Path);
-                return;
-            }
-
-            ExecuteBatchScript(entry.Path);
-        }
-
-        private void ExecuteBatchScript(string scriptPath)
-        {
-            // 验证脚本
-            var error = ScriptExecution.ScriptParser.Validate(scriptPath);
-            if (!string.IsNullOrEmpty(error))
-            {
-                EditorUtility.DisplayDialog(
-                    AIBridgeEditorText.T("Script Validation Failed", "脚本验证失败"),
-                    error,
-                    AIBridgeEditorText.T("OK", "确定"));
-                return;
-            }
-            
-            // 执行脚本
-            ScriptExecution.ScriptExecutor.Execute(scriptPath);
-            Debug.Log(AIBridgeEditorText.T($"[AIBridge] Started script: {scriptPath}", $"[AIBridge] 开始执行脚本: {scriptPath}"));
-        }
-
-        private void ExecuteCodeScript(string scriptPath)
-        {
-            var request = ScriptFileUtility.BuildCodeExecuteRequest(scriptPath, ScriptFileUtility.DefaultCodeTimeoutMs);
-            var result = new CodeCommand().Execute(request);
-            _codeScriptState = new CodeScriptExecutionViewState
-            {
-                RequestId = request.id,
-                ScriptPath = scriptPath,
-                IsRunning = result == null,
-                LastResult = result,
-                Message = result == null
-                    ? AIBridgeEditorText.T("C# script started asynchronously.", "C# 脚本已异步启动。")
-                    : null
-            };
-
-            Debug.Log(AIBridgeEditorText.T($"[AIBridge] Started C# script: {scriptPath}", $"[AIBridge] 开始执行 C# 脚本: {scriptPath}"));
-        }
-
-        private void PollCodeScriptExecution()
-        {
-            if (_codeScriptState == null || !_codeScriptState.IsRunning)
-            {
-                return;
-            }
-
-            var completedResult = ScriptFileUtility.ReadCodeResultFile(_codeScriptState.RequestId);
-            if (completedResult != null)
-            {
-                _codeScriptState.LastResult = completedResult;
-                _codeScriptState.IsRunning = false;
-                _codeScriptState.Message = AIBridgeEditorText.T("C# script completed.", "C# 脚本执行完成。");
-                return;
-            }
-
-            var statusResult = new CodeCommand().Execute(ScriptFileUtility.BuildCodeStatusRequest());
-            if (statusResult != null)
-            {
-                _codeScriptState.LastResult = statusResult;
-            }
-        }
-
-        private void CancelCodeScriptExecution()
-        {
-            if (_codeScriptState == null)
-            {
-                return;
-            }
-
-            var result = new CodeCommand().Execute(ScriptFileUtility.BuildCodeCancelRequest(_codeScriptState.RequestId));
-            _codeScriptState.LastResult = result;
-            _codeScriptState.IsRunning = false;
-            _codeScriptState.Message = AIBridgeEditorText.T("C# script cancellation requested.", "已请求取消 C# 脚本执行。");
+            _scriptDirectoryOption.Value = directory;
+            _scriptDirectory = AIBridgeProjectSettings.GetScriptDirectoryCached();
+            RefreshScriptList();
         }
 
         private void CreateDefaultScriptDirectory()
         {
-            var directory = "Assets/AIBridgeScripts";
+            var directory = AIBridgeProjectSettings.DefaultScriptDirectory;
             
             if (!Directory.Exists(directory))
             {
@@ -457,27 +375,7 @@ return new Dictionary<string, object>
 
         private static string ReadScriptDirectory(string key, string defaultValue)
         {
-            EnsureScriptDirectoryMigrated(key, defaultValue);
-            return AIBridgeProjectSettings.Instance.ScriptDirectory;
-        }
-
-        private static void EnsureScriptDirectoryMigrated(string key, string defaultValue)
-        {
-            var settings = AIBridgeProjectSettings.Instance;
-            if (settings.LegacyScriptDirectoryMigrated)
-            {
-                return;
-            }
-
-            // 脚本目录此前存于 EditorPrefs，这里在首次读取时迁移到项目级配置。
-            if (EditorPrefs.HasKey(key))
-            {
-                settings.ScriptDirectory = EditorPrefs.GetString(key, defaultValue);
-                EditorPrefs.DeleteKey(key);
-            }
-
-            settings.LegacyScriptDirectoryMigrated = true;
-            settings.SaveSettings();
+            return AIBridgeProjectSettings.GetScriptDirectoryCached();
         }
 
         private static void WriteScriptDirectory(string key, string value)

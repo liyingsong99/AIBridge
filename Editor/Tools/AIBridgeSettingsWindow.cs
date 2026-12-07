@@ -49,13 +49,19 @@ namespace AIBridge.Editor
 
         private void OnEnable()
         {
+            ScriptExecutionService.StateChanged += Repaint;
             LoadSettings();
             if (_scriptDirectoryOption == null)
             {
-                _scriptDirectoryOption = new EditorOption<string>("AIBridge_ScriptDirectory", AIBridgeProjectSettings.DefaultScriptDirectory, ReadScriptDirectory, WriteScriptDirectory);
+                _scriptDirectoryOption = new EditorOption<string>(AIBridgeProjectSettings.LegacyScriptDirectoryKey, AIBridgeProjectSettings.DefaultScriptDirectory, ReadScriptDirectory, WriteScriptDirectory);
             }
-            _scriptDirectory = _scriptDirectoryOption.Value;
+            _scriptDirectory = AIBridgeProjectSettings.GetScriptDirectoryCached();
             RefreshScriptList();
+        }
+
+        private void OnDisable()
+        {
+            ScriptExecutionService.StateChanged -= Repaint;
         }
 
         private void LoadSettings()

@@ -19,6 +19,7 @@ namespace AIBridge.Editor.ScriptExecution
         private static ScriptExecutor _instance;
         private ScriptExecutionState _state;
         private List<IScriptCommand> _commands;
+        private IScriptCommand _pendingCommand;
         private bool _isExecuting;
 
         /// <summary>
@@ -302,7 +303,11 @@ namespace AIBridge.Editor.ScriptExecution
             {
                 // 执行当前命令
                 var command = _commands[_state.CurrentLine];
-                Log($"[{_state.CurrentLine + 1}/{_commands.Count}] 执行命令: {command.Type}");
+                var firstAttempt = !ReferenceEquals(command, _pendingCommand);
+                if (firstAttempt)
+                {
+                    Log($"[{_state.CurrentLine + 1}/{_commands.Count}] 执行命令: {command.Type}");
+                }
 
                 var context = new ScriptExecutionContext
                 {
@@ -330,14 +335,20 @@ namespace AIBridge.Editor.ScriptExecution
 
                 _state.Variables = context.Variables ?? new Dictionary<string, string>();
 
-                // 等待类脚本命令用 Pending 表示本行尚未完成，下一帧继续重试同一行，避免阻塞 Unity 主线程。
+                // 等待期间只检查条件，首次进入等待时保存状态，避免每帧重复写盘和刷日志。
                 if (result.Pending)
                 {
-                    _state.Save();
+                    _pendingCommand = command;
+                    if (firstAttempt)
+                    {
+                        _state.Save();
+                    }
+
                     return;
                 }
 
                 // 移动到下一行
+                _pendingCommand = null;
                 _state.CurrentLine++;
                 _state.Save();
             }

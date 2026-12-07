@@ -10,6 +10,61 @@ namespace AIBridge.Editor.Tests
 {
     public class ScriptFileUtilityTests
     {
+        [TestCase("script.txt", 0)]
+        [TestCase("nested/script.cs", 1)]
+        [TestCase("nested/script.CSX", 1)]
+        public void TryResolveScriptEntry_AcceptsSupportedFiles(string relativePath, int kind)
+        {
+            var root = Path.Combine(Path.GetTempPath(), "aibridge_resolve_" + Guid.NewGuid().ToString("N"));
+            var file = Path.Combine(root, relativePath);
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(file));
+                File.WriteAllText(file, "// sample");
+                Assert.That(ScriptFileUtility.TryResolveScriptEntry(file, root + Path.DirectorySeparatorChar, out var entry), Is.True);
+                Assert.That(entry.Path, Is.EqualTo(Path.GetFullPath(file)));
+                Assert.That((int)entry.Kind, Is.EqualTo(kind));
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        }
+
+        [Test]
+        public void TryResolveScriptEntry_RejectsOutsideMissingUnsupportedAndDirectories()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "aibridge_resolve_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            var unsupported = Path.Combine(root, "script.json");
+            File.WriteAllText(unsupported, "{}");
+            try
+            {
+                Assert.That(ScriptFileUtility.TryResolveScriptEntry(unsupported, root, out _), Is.False);
+                Assert.That(ScriptFileUtility.TryResolveScriptEntry(Path.Combine(root, "missing.txt"), root, out _), Is.False);
+                Assert.That(ScriptFileUtility.TryResolveScriptEntry(root, root, out _), Is.False);
+                Assert.That(ScriptFileUtility.IsPathUnderDirectory(root + "_Backup/script.txt", root), Is.False);
+                Assert.That(ScriptFileUtility.IsPathUnderDirectory(Path.Combine(root, "..", "outside.txt"), root), Is.False);
+                Assert.That(ScriptFileUtility.IsPathUnderDirectory(null, root), Is.False);
+                Assert.That(ScriptFileUtility.IsPathUnderDirectory("script.txt", ""), Is.False);
+                Assert.That(ScriptFileUtility.IsPathUnderDirectory("bad\0.txt", root), Is.False);
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        }
+
+        [Test]
+        public void IsPathUnderDirectory_ResolvesRelativePathsAndPlatformCaseRules()
+        {
+            var root = Path.GetFullPath("Assets/AIBridgeScripts");
+            Assert.That(ScriptFileUtility.IsPathUnderDirectory("Assets/AIBridgeScripts/nested/script.txt", root), Is.True);
+            Assert.That(ScriptFileUtility.IsPathUnderDirectory("Assets/AIBridgeScripts2/script.txt", root), Is.False);
+            Assert.That(ScriptFileUtility.IsPathUnderDirectory(root.ToUpperInvariant() + "/script.txt", root.ToLowerInvariant()),
+                Is.EqualTo(Application.platform != RuntimePlatform.LinuxEditor));
+        }
+
         [Test]
         public void FindScripts_UsesConfiguredDirectoryForBatchAndCodeScripts()
         {
@@ -75,6 +130,21 @@ namespace AIBridge.Editor.Tests
                 DeleteFileIfExists(projectScript);
                 DeleteFileIfExists(executionFile);
             }
+        }
+
+        [Test]
+        public void FormatCodeResult_IncludesImmediateAnonymousResultFields()
+        {
+            var result = CommandResult.Success("code-sync", new
+            {
+                status = "completed",
+                returnValue = 42,
+                logs = new[] { "sync-log" }
+            });
+            var text = ScriptFileUtility.FormatCodeResult(result);
+            StringAssert.Contains("returnValue: 42", text);
+            StringAssert.Contains("status: completed", text);
+            StringAssert.Contains("sync-log", text);
         }
 
         [Test]
