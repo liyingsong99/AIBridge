@@ -93,7 +93,12 @@ namespace AIBridge.Editor
         {
             var settings = AIBridgeProjectSettings.Instance.RuntimeBridge;
             if (group == BuildTargetGroup.Unknown || settings == null) return true;
+            // NamedBuildTarget 自 Unity 2021.2 起提供；低版本仍用 BuildTargetGroup 重载（包兼容 2019.4）
+#if UNITY_2021_2_OR_NEWER
+            var defines = ParseDefines(PlayerSettings.GetScriptingDefineSymbols(NamedBuildTarget.FromBuildTargetGroup(group)));
+#else
             var defines = ParseDefines(PlayerSettings.GetScriptingDefineSymbolsForGroup(group));
+#endif
             // 与既有同步策略同源；受控build先只读检查，不在构建中改宏并触发重编译。
             return defines.Contains(AutoInjectDisabledDefine) == (!settings.EnableRuntimeBridge || !settings.AutoInjectRuntimeBridgeInDevelopmentBuild)
                 && defines.Contains(ReleaseBuildAllowedDefine) == (settings.EnableRuntimeBridge && settings.AllowRuntimeBridgeInReleaseBuild)
@@ -110,7 +115,12 @@ namespace AIBridge.Editor
                 return false;
             }
 
+            // NamedBuildTarget 自 Unity 2021.2 起提供；低版本仍走 BuildTargetGroup 重载（包最低支持 2019.4）
+#if UNITY_2021_2_OR_NEWER
+            var symbols = PlayerSettings.GetScriptingDefineSymbols(NamedBuildTarget.FromBuildTargetGroup(buildTargetGroup));
+#else
             var symbols = PlayerSettings.GetScriptingDefineSymbolsForGroup(buildTargetGroup);
+#endif
             var defines = ParseDefines(symbols);
 
             var changed = false;
@@ -132,7 +142,11 @@ namespace AIBridge.Editor
                 return false;
             }
 
+#if UNITY_2021_2_OR_NEWER
+            PlayerSettings.SetScriptingDefineSymbols(NamedBuildTarget.FromBuildTargetGroup(buildTargetGroup), string.Join(";", defines.ToArray()));
+#else
             PlayerSettings.SetScriptingDefineSymbolsForGroup(buildTargetGroup, string.Join(";", defines.ToArray()));
+#endif
             if (logChanges)
             {
                 Debug.Log(AIBridgeEditorText.T(
